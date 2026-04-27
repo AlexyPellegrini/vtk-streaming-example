@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JMuxer H.264 WebSocket Stream</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #121212;
+            color: #ffffff;
+            margin-top: 50px;
+        }
+        video {
+            width: 800px;
+            max-width: 100%;
+            background-color: #000;
+            border: 2px solid #333;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Raw H.264 WebSocket Stream</h2>
+    <video id="player" controls autoplay muted></video>
+
+    <script src="https://cdn.jsdelivr.net/npm/jmuxer@2.0.5/dist/jmuxer.min.js"></script>
+    <script>
+        window.onload = function() {
+            const videoElement = document.getElementById('player');
+
+            // Initialize JMuxer
+            const jmuxer = new JMuxer({
+                node: videoElement,
+                mode: 'video',       // We are only streaming video (no audio)
+                flushingTime: 10,    // Flush data to the video tag every 1000ms
+                fps: 60,             // Expected frame rate
+                debug: false         // Set to true to see logs in the console
+            });
+
+            // Connect to the WebSocket server
+            const ws = new WebSocket('ws://localhost:8081');
+            
+            // CRITICAL: Ensure we receive the data as an ArrayBuffer, not a Blob
+            ws.binaryType = 'arraybuffer'; 
+
+            ws.onopen = () => {
+                console.log('Connected to the WebSocket server.');
+            };
+
+            ws.onmessage = (event) => {
+                // Convert the incoming ArrayBuffer into a Uint8Array
+                const videoData = new Uint8Array(event.data);
+    
+                // Log the size of the incoming packet
+                // console.log(`Received packet of size: ${videoData.byteLength} bytes`);
+                // Feed the raw H.264 NAL units to JMuxer
+                jmuxer.feed({
+                    video: videoData
+                });
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket Error:', error);
+            };
+
+            ws.onclose = () => {
+                console.log('WebSocket connection closed.');
+            };
+        };
+    </script>
+</body>
+</html>
