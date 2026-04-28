@@ -9,7 +9,7 @@ from vtk_streaming.vtkStreamingEncode import vtkVideoEncoder
 from vtk_streaming.vtkStreamingNvEncode import vtkNvEncoderGL
 from vtk_streaming.vtkStreamingVpxEncode import vtkVpxEncoder
 from vtk_streaming.vtkStreamingOpenGL2 import vtkOpenGLVideoFrame
-from vtk_streaming.vtkStreamingCore import VTKVC_H264, VTKPF_IYUV, vtkCompressedVideoPacket
+from vtk_streaming.vtkStreamingCore import VTKVC_H264, VTKVC_H265, VTKVC_VP9, VTKPF_IYUV, vtkCompressedVideoPacket
 from vtkmodules.util.misc import calldata_type
 from vtkmodules.util.vtkConstants import VTK_OBJECT
 
@@ -52,17 +52,20 @@ async def main_loop(websocket):
     iren.Render()
 
     # Encoder takes the window to get the OpenGL context from it
-    enc: vtkVideoEncoder = None
+    encoder: vtkVideoEncoder = None
     if vtkNvEncoderGL.CheckAvailability():
-        enc = vtkNvEncoderGL()
+        encoder = vtkNvEncoderGL()
+        encoder.SetCodec(VTKVC_H264)
+        print("Using H264 through NVENC")
     else:
-        enc = vtkVpxEncoder()
+        encoder = vtkVpxEncoder()
+        encoder.SetCodec(VTKVC_VP9)
+        print("Using VP9 through libvpx")
         
-    enc.SetGraphicsContext(win)
-    enc.SetCodec(VTKVC_H264)
-    enc.SetWidth(width) # to handle in resize event!
-    enc.SetHeight(height)
-    enc.SetInputPixelFormat(VTKPF_IYUV)
+    encoder.SetGraphicsContext(win)
+    encoder.SetWidth(width) # to handle in resize event!
+    encoder.SetHeight(height)
+    encoder.SetInputPixelFormat(VTKPF_IYUV)
 
     # This is used to copy the framebuffer of the window to a NVENC shared-texture
     picture = vtkOpenGLVideoFrame()
@@ -74,13 +77,13 @@ async def main_loop(websocket):
 
     # You will receive video packets through this callback
     @calldata_type(VTK_OBJECT)
-    def receive_data(obj: vtkNvEncoderGL, _ev: int, data: vtkCompressedVideoPacket):
+    def receive_data(_obj: vtkVideoEncoder, _ev: int, data: vtkCompressedVideoPacket):
         frame_data: vtkUnsignedCharArray = data.GetData()
         raw_bytes = vtk_to_numpy(frame_data).tobytes()
         task = asyncio.create_task(push_data(websocket, raw_bytes))
         background_tasks.add(task)
         task.add_done_callback(background_tasks.discard)
-    enc.AddObserver(vtkNvEncoderGL.EncodedVideoChunkEvent, receive_data)
+    encoder.AddObserver(vtkVideoEncoder.EncodedVideoChunkEvent, receive_data)
 
     # We have logic to insert in rendering loop,
     # Depending on the application and used GUI etc, this might differ.
@@ -98,7 +101,7 @@ async def main_loop(websocket):
         picture.Capture(win)
         #print("Encoding")
         # Encode using choosen backend, this may invoke EncodedVideoChunkEvent any number of times
-        enc.Encode(picture)
+        encoder.Encode(picture)
         await asyncio.sleep(0.001)
     
     # In a real application this should be called on exit
