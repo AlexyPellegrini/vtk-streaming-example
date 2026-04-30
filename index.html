@@ -27,50 +27,86 @@
     <h2>Raw H.264 WebSocket Stream</h2>
     <video id="player" controls autoplay muted></video>
 
+
+    <canvas id="canvas"></canvas>
+
     <script src="https://cdn.jsdelivr.net/npm/jmuxer@2.0.5/dist/jmuxer.min.js"></script>
     <script>
         window.onload = function() {
             const videoElement = document.getElementById('player');
 
-            // Initialize JMuxer
-            const jmuxer = new JMuxer({
-                node: videoElement,
-                mode: 'video',       // We are only streaming video (no audio)
-                flushingTime: 10,    // Flush data to the video tag every 1000ms
-                fps: 60,             // Expected frame rate
-                debug: false         // Set to true to see logs in the console
-            });
+            // // Initialize JMuxer
+            // const jmuxer = new JMuxer({
+            //     node: videoElement,
+            //     mode: 'video',       // We are only streaming video (no audio)
+            //     flushingTime: 10,    // Flush data to the video tag every 1000ms
+            //     fps: 60,             // Expected frame rate
+            //     debug: false         // Set to true to see logs in the console
+            // });
 
+            // // Connect to the WebSocket server
+            // const ws = new WebSocket('ws://localhost:8081');
+            //
+            // // CRITICAL: Ensure we receive the data as an ArrayBuffer, not a Blob
+            // ws.binaryType = 'arraybuffer';
+
+            // Does not work with VP9
+            // ws.onopen = () => {
+            //     console.log('Connected to the WebSocket server.');
+            // };
+            //
+            // ws.onmessage = (event) => {
+            //     // Convert the incoming ArrayBuffer into a Uint8Array
+            //     const videoData = new Uint8Array(event.data);
+            //
+            //     // Log the size of the incoming packet
+            //     // console.log(`Received packet of size: ${videoData.byteLength} bytes`);
+            //     // Feed the raw H.264 NAL units to JMuxer
+            //     jmuxer.feed({
+            //         video: videoData
+            //     });
+            // };
+            //
+            // ws.onerror = (error) => {
+            //     console.error('WebSocket Error:', error);
+            // };
+            //
+            // ws.onclose = () => {
+            //     console.log('WebSocket connection closed.');
+            // };
+
+            // VP9
             // Connect to the WebSocket server
             const ws = new WebSocket('ws://localhost:8081');
-            
             // CRITICAL: Ensure we receive the data as an ArrayBuffer, not a Blob
-            ws.binaryType = 'arraybuffer'; 
+            ws.binaryType = 'arraybuffer';
+            const canvas = document.querySelector("canvas");
+            const ratio = window.devicePixelRatio || 1;
+            console.log(ratio)
+            canvas.width = 641 * ratio;
+            canvas.height = 953 * ratio;
+            const ctx = canvas.getContext("2d");
 
-            ws.onopen = () => {
-                console.log('Connected to the WebSocket server.');
-            };
+            const decoder = new VideoDecoder({
+              output: frame => {
+                ctx.drawImage(frame, 0, 0);
+                frame.close();
+              },
+              error: e => console.error(e)
+            });
+
+            decoder.configure({ codec: "vp09.00.10.08" });
 
             ws.onmessage = (event) => {
-                // Convert the incoming ArrayBuffer into a Uint8Array
-                const videoData = new Uint8Array(event.data);
-    
-                // Log the size of the incoming packet
-                // console.log(`Received packet of size: ${videoData.byteLength} bytes`);
-                // Feed the raw H.264 NAL units to JMuxer
-                jmuxer.feed({
-                    video: videoData
-                });
-            };
+              const chunk = new EncodedVideoChunk({
+                type: "key",
+                timestamp: performance.now(),
+                data: new Uint8Array(event.data)
+              });
 
-            ws.onerror = (error) => {
-                console.error('WebSocket Error:', error);
+              decoder.decode(chunk);
             };
-
-            ws.onclose = () => {
-                console.log('WebSocket connection closed.');
-            };
-        };
+    };
     </script>
 </body>
 </html>
